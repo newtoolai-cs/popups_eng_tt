@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TikTok Notifications</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-snap-type: y mandatory; overflow-y: scroll; height: 100%; }
+  body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif; }
+
+  .page {
+    height: 100vh;
+    scroll-snap-align: start;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: flex-end;
+    padding-bottom: 120px;
+    position: relative; overflow: hidden;
+  }
+
+  .page-dark { background: #00B140; }
+  .page-dark .bg-glow1 { display: none; }
+  .page-dark .bg-glow2 { display: none; }
+  .page-light { background: #00B140; }
+  .page-light .bg-glow1 { display: none; }
+
+  /* ── NOTIFICATION WRAPPER (hidden by default, animates in) ── */
+  .notif-wrap {
+    position: relative; z-index: 10;
+    width: calc(100% - 32px); max-width: 380px;
+    display: flex; flex-direction: column; gap: 8px;
+    /* start above screen */
+    transform: translateY(-140%);
+    opacity: 0;
+  }
+  .notif-wrap.popped {
+    animation: popIn 0.52s cubic-bezier(0.34,1.45,0.64,1) forwards;
+  }
+  .notif-wrap.dismiss {
+    animation: popOut 0.38s cubic-bezier(0.4,0,1,1) forwards;
+  }
+
+  @keyframes popIn {
+    0%   { transform: translateY(-140%); opacity: 0; }
+    60%  { opacity: 1; }
+    100% { transform: translateY(0);     opacity: 1; }
+  }
+  @keyframes popOut {
+    0%   { transform: translateY(0);     opacity: 1; }
+    100% { transform: translateY(-140%); opacity: 0; }
+  }
+
+  /* subtle haptic "bounce" on arrival */
+  @keyframes haptic {
+    0%,100% { transform: translateY(0); }
+    30%     { transform: translateY(-4px); }
+    60%     { transform: translateY(2px); }
+  }
+
+  /* ── PILL ── */
+  .notif {
+    width: 100%;
+    border-radius: 20px;
+    padding: 13px 14px;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .notif-dark {
+    background: rgba(44,44,46,0.82);
+    backdrop-filter: blur(28px) saturate(180%);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    border: 1px solid rgba(255,255,255,0.09);
+    box-shadow: 0 10px 40px rgba(0,0,0,0.55);
+  }
+  .notif-light {
+    background: rgba(242,242,247,0.82);
+    backdrop-filter: blur(28px) saturate(180%);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    border: 1px solid rgba(255,255,255,0.65);
+    box-shadow: 0 6px 28px rgba(0,0,0,0.13);
+  }
+  .app-icon {
+    width: 44px; height: 44px; border-radius: 12px;
+    background: #000; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .app-icon svg { width: 26px; height: 26px; }
+
+  .notif-text { flex: 1; min-width: 0; }
+  .t-dark-h  { font-size:14px;font-weight:700;color:#fff;line-height:1.3;margin-bottom:2px; }
+  .t-dark-b  { font-size:13px;color:rgba(255,255,255,.6);line-height:1.4; }
+  .t-dark-b em { font-style:normal;color:#25f4ee;font-weight:600; }
+  .t-light-h { font-size:14px;font-weight:700;color:#000;line-height:1.3;margin-bottom:2px; }
+  .t-light-b { font-size:13px;color:rgba(0,0,0,.52);line-height:1.4; }
+  .t-light-b strong { font-weight:600;color:rgba(0,0,0,.75); }
+
+  /* ── BUTTONS ── */
+  .btns { display:flex;gap:8px;width:100%; }
+  .btn {
+    flex:1;padding:11px 0;border-radius:14px;
+    font-size:14px;font-weight:600;text-align:center;
+    cursor:pointer;border:none;
+  }
+  .b-dim   { background:rgba(255,255,255,.1);  color:rgba(255,255,255,.65); }
+  .b-teal  { background:#00e5d8;  color:#000; box-shadow:0 2px 14px rgba(0,229,216,.6); }
+  .b-red   { background:rgba(254,44,85,.9);    color:#fff; box-shadow:0 2px 10px rgba(254,44,85,.45); }
+  .b-ldim  { background:rgba(0,0,0,.08);       color:rgba(0,0,0,.52); }
+  .b-lred  { background:rgba(254,44,85,.9);    color:#fff; box-shadow:0 2px 10px rgba(254,44,85,.3); }
+
+  /* ── NAV DOTS ── */
+  .nav {
+    position:fixed;bottom:36px;left:50%;
+    transform:translateX(-50%);
+    display:flex;align-items:center;gap:10px;z-index:300;
+  }
+  .dot-btn {
+    width:7px;height:7px;border-radius:50%;
+    background:rgba(150,150,160,.5);
+    border:none;cursor:pointer;padding:0;
+    transition:all .3s ease;
+  }
+  .dot-btn.active {
+    width:22px;border-radius:4px;
+    background:#fe2c55;box-shadow:0 0 7px rgba(254,44,85,.6);
+  }
+</style>
+</head>
+<body>
+
+<svg style="display:none">
+  <symbol id="tt" viewBox="0 0 24 24">
+    <path d="M19.321 5.562a5.122 5.122 0 0 1-.443-.258 6.228 6.228 0 0 1-1.138-1.009 6.164 6.164 0 0 1-1.482-3.8H13.62v13.25c0 1.566-1.278 2.83-2.856 2.83a2.843 2.843 0 0 1-2.856-2.83 2.843 2.843 0 0 1 2.856-2.83c.28 0 .548.04.802.112V8.358a6.496 6.496 0 0 0-.802-.05C8.01 8.308 5.5 10.8 5.5 13.795c0 2.994 2.51 5.487 5.264 5.487 2.994 0 5.404-2.493 5.404-5.487V9.17a9.785 9.785 0 0 0 5.332 1.573V7.507a6.192 6.192 0 0 1-2.179-.945z" fill="white"/>
+  </symbol>
+</svg>
+
+<!-- PAGE 1 -->
+<section class="page page-dark" id="page-1">
+  <div class="bg-glow1"></div><div class="bg-glow2"></div>
+  <div class="notif-wrap" id="nw-1">
+    <div class="notif notif-dark">
+      <div class="app-icon"><svg viewBox="0 0 24 24"><use href="#tt"/></svg></div>
+      <div class="notif-text">
+        <div class="t-dark-h">Recompensa añadida a tu cuenta</div>
+        <div class="t-dark-b">Ganaste <em>500 TikTok Coins</em>. Revisá tu saldo.</div>
+      </div>
+    </div>
+    <div class="btns">
+      <button class="btn b-dim"  onclick="handleBtn(this)">Ignorar</button>
+      <button class="btn b-teal" onclick="handleBtn(this)">Ver recompensa</button>
+    </div>
+  </div>
+</section>
+
+<!-- PAGE 2 -->
+<section class="page page-dark" id="page-2">
+  <div class="bg-glow1"></div><div class="bg-glow2"></div>
+  <div class="notif-wrap" id="nw-2">
+    <div class="notif notif-dark">
+      <div class="app-icon"><svg viewBox="0 0 24 24"><use href="#tt"/></svg></div>
+      <div class="notif-text">
+        <div class="t-dark-h">¡Felicitaciones! 🎉</div>
+        <div class="t-dark-b">Fuiste seleccionado para una oferta exclusiva. Aplicá ahora para reclamarla.</div>
+      </div>
+    </div>
+    <div class="btns">
+      <button class="btn b-dim" onclick="handleBtn(this)">Ignorar</button>
+      <button class="btn b-red" onclick="handleBtn(this)">Aplicar ahora</button>
+    </div>
+  </div>
+</section>
+
+<!-- PAGE 3 -->
+<section class="page page-light" id="page-3">
+  <div class="bg-glow1"></div>
+  <div class="notif-wrap" id="nw-3">
+    <div class="notif notif-light">
+      <div class="app-icon"><svg viewBox="0 0 24 24"><use href="#tt"/></svg></div>
+      <div class="notif-text">
+        <div class="t-light-h">¡Felicitaciones! 🎉</div>
+        <div class="t-light-b">Fuiste <strong>seleccionado</strong> para una oferta exclusiva. Aplicá ahora.</div>
+      </div>
+    </div>
+    <div class="btns">
+      <button class="btn b-ldim" onclick="handleBtn(this)">Ignorar</button>
+      <button class="btn b-lred" onclick="handleBtn(this)">Aplicar ahora</button>
+    </div>
+  </div>
+</section>
+
+<nav class="nav">
+  <button class="dot-btn active" id="d1" onclick="goTo(1)"></button>
+  <button class="dot-btn" id="d2" onclick="goTo(2)"></button>
+  <button class="dot-btn" id="d3" onclick="goTo(3)"></button>
+</nav>
+
+<script>
+  var dots  = [document.getElementById('d1'),document.getElementById('d2'),document.getElementById('d3')];
+  var pages = [document.getElementById('page-1'),document.getElementById('page-2'),document.getElementById('page-3')];
+  var wraps = [document.getElementById('nw-1'),document.getElementById('nw-2'),document.getElementById('nw-3')];
+  var timers = [null,null,null];
+
+  function popWrap(idx) {
+    var w = wraps[idx];
+    // reset
+    w.classList.remove('popped','dismiss');
+    void w.offsetWidth; // reflow
+    w.classList.add('popped');
+  }
+
+  function goTo(n) {
+    pages[n-1].scrollIntoView({behavior:'smooth'});
+  }
+
+  // trigger pop when page comes into view
+  var obs = new IntersectionObserver(function(entries){
+    entries.forEach(function(e){
+      if(e.isIntersecting && e.intersectionRatio>=0.5){
+        var i = pages.indexOf(e.target);
+        dots.forEach(function(d,j){ d.classList.toggle('active',j===i); });
+        // small delay so scroll settles first
+        clearTimeout(timers[i]);
+        timers[i] = setTimeout(function(){ popWrap(i); }, 200);
+      }
+    });
+  },{threshold:0.5});
+  pages.forEach(function(p){ obs.observe(p); });
+
+  // re-pop on page load for first page
+  setTimeout(function(){ popWrap(0); }, 400);
+
+  // button: confetti only, notification stays
+  function handleBtn(btn) {
+    var rect = btn.getBoundingClientRect();
+    var ox = rect.left + rect.width / 2;
+    var oy = rect.top + rect.height / 2;
+    launchConfetti(ox, oy);
+  }
+
+  // CONFETTI — bursts from button, explodes across full screen
+  var clrs=['#fe2c55','#25f4ee','#fff','#ffd700','#ff9500','#20b2aa','#ff6b9d','#a855f7','#00ff88'];
+
+  function launchConfetti(ox, oy) {
+    var count = 220;
+    for (var i = 0; i < count; i++) {
+      (function(i) {
+        setTimeout(function() {
+          var el = document.createElement('div');
+          var shape = Math.random();
+          var w, h, br;
+          if (shape > 0.65) { w = h = 6 + Math.random()*8; br='50%'; }
+          else if (shape > 0.35) { w = 6+Math.random()*8; h = 5+Math.random()*10; br='2px'; }
+          else { w = 3+Math.random()*4; h = 12+Math.random()*10; br='1px'; }
+
+          el.style.cssText = 'position:fixed;z-index:9999;pointer-events:none;'
+            +'width:'+w+'px;height:'+h+'px;border-radius:'+br+';'
+            +'background:'+clrs[~~(Math.random()*clrs.length)]+';'
+            +'left:'+ox+'px;top:'+oy+'px;transform-origin:center center;';
+
+          var angle = Math.random()*Math.PI*2;
+          var speed = 180 + Math.random()*420;
+          var tx = Math.cos(angle)*speed;
+          var ty = Math.sin(angle)*speed;
+          var gravity = 320 + Math.random()*280;
+          var rot = (Math.random()-0.5)*1080;
+          var dur = 0.9 + Math.random()*0.9;
+
+          el.animate([
+            {transform:'translate(0,0) rotate(0deg) scale(1)', opacity:1},
+            {transform:'translate('+(tx*0.55)+'px,'+(ty*0.55-gravity*0.18)+'px) rotate('+(rot*0.4)+'deg) scale(1)', opacity:1, offset:0.35},
+            {transform:'translate('+tx+'px,'+(ty+gravity)+'px) rotate('+rot+'deg) scale(0.7)', opacity:0}
+          ],{duration:dur*1000, easing:'cubic-bezier(.2,.8,.4,1)', fill:'forwards'});
+
+          document.body.appendChild(el);
+          setTimeout(function(){el.remove();}, dur*1000+100);
+        }, i*8);
+      })(i);
+    }
+  }
+</script>
+</body>
+</html>
